@@ -8,8 +8,11 @@ An image backend plugin for [Penna](https://github.com/storyAura/Penna) that gen
 
 - Turn on "Generate with Nibbles" in the Nibbles panel of Penna's right sidebar to send image generation from the Workbench, Region Control, Manga Storyboard and the Agent to Nibbles.
 - Nibbles jobs run in a separate Penna queue alongside the ComfyUI queue; stopping a running image also cancels the matching request on the site.
-- The top of the panel shows the signed-in account, the model in use, remaining priority credits and the number of requests queued on the site.
-- Model, size, priority generation, negative prompt, prompt enhancement (built into Nibbles), steps, CFG and seed are configurable; empty values use the site defaults.
+- The top of the panel shows the signed-in account, the model in use, how busy the site is, queued images and users, the estimated wait for a new request and remaining priority credits; the "Check" button on the plugin card verifies the login.
+- Supports image generation and image editing (main image, auxiliary image, longest output side, edit strength); generation models, edit models and parameter presets are read from the site and selectable.
+- Supports style reference: upload up to 4 reference images with individual strengths, or use a style profile from the site.
+- Size, batch size, priority generation, negative prompt, prompt enhancement, steps, CFG, Rescale CFG, sampler, scheduler, denoise and seed are configurable.
+- The "Gallery" button opens the Nibbles gallery with topic, rating, model and sort filters plus your shares and favorites; R18 thumbnails are blurred according to your site preferences, and posts open full size with a copy-prompt button.
 
 ## Installation
 
