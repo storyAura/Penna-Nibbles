@@ -366,7 +366,10 @@ def style_ref(s, cat):
     for e, url, h in loaded:
         name = os.path.basename(str(e['image']))
         if h not in known or str(known[h]['id']) not in alive:
-            image = site.call('POST', '/api/style-images', s, {'image': url, 'name': name}, timeout=120).get('image') or {}
+            # 网站要一张缩略图(长边 256 的 WebP):Penna 在 thumbs 里交来;旧版 Penna 没给就拿原图凑。
+            thumb = (s.get('_thumbs') or {}).get(str(e['image'])) or url
+            image = site.call('POST', '/api/style-images', s, {'image': url, 'thumb': thumb, 'name': name},
+                              timeout=120).get('image') or {}
             if 'id' not in image:
                 raise RuntimeError(say('参考图没传上去', 'The reference image was not uploaded', '參考圖沒傳上去'))
             known[h] = {'id': image['id'], 'name': image.get('name') or name}
@@ -488,6 +491,7 @@ def hook_backend_status(settings=None, **_):
             except RuntimeError:
                 got[k] = None
     load, detail = got['load'] or {}, got['detail'] or {}
+    wait = None
     if load.get('online') is False:
         items.append((say('生成服务未连接', 'Service offline', '生成服務未連接'), 'warn'))
     elif load.get('level'):
@@ -499,19 +503,21 @@ def hook_backend_status(settings=None, **_):
         lead = (say('我的下一张', 'My next image', '我的下一張') if mine.get('queued')
                 else say('现在提交', 'If submitted now', '現在提交'))
         items.append((f'{lead} {eta(mine.get("etaSeconds"))}', ''))
+        if mine.get('queued') and isinstance(mine.get('etaSeconds'), (int, float)):
+            wait = mine['etaSeconds']        # Penna 的出图队列里显示「预计还要约 N 分钟」
     left = (got['left'] or {}).get('remaining')
     if left is not None:
         items.append((say(f'优先 {left} 次', f'{left} priority left', f'優先 {left} 次'),
                       'warn' if on(s, 'priority') and not left else ''))
     return {'text': ' · '.join(t for t, _ in items if t), 'warn': any(tone == 'warn' for _, tone in items),
-            'items': [{'text': t, 'tone': tone} for t, tone in items if t], 'choices': choices(cat)}
+            'items': [{'text': t, 'tone': tone} for t, tone in items if t], 'choices': choices(cat), 'eta': wait}
 
 
 _cancels = {}       # MCP 请求编号 → 取消用的 Event(Penna 停下这一单时发 notifications/cancelled)
 
 
-def hook_generate(prompt='', width=None, height=None, settings=None, _request=None, **_):
-    s = settings or {}
+def hook_generate(prompt='', width=None, height=None, settings=None, thumbs=None, _request=None, **_):
+    s = {**(settings or {}), '_thumbs': thumbs or {}}
     stop = _cancels.get(_request) or threading.Event()
     cat = catalog.get(s)
     if setting(s, 'mode', 'generate') == 'edit':
@@ -529,6 +535,7 @@ def hook_generate(prompt='', width=None, height=None, settings=None, _request=No
             # Penna 那边停下了:撤掉网站上还没出完的。
             try:
                 site.call('POST', f'/api/batches/{bid}/cancel', s, {})
+                print(f'已撤单 {bid}(网站上已经在画的那张会画完)')
             except RuntimeError as e:
                 print('撤单失败:', e)
             raise RuntimeError(say('已取消', 'Cancelled', '已取消'))

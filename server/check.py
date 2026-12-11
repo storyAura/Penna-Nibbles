@@ -17,6 +17,7 @@ logins = []
 generated = []
 cancelled = []
 uploads = []
+mine = {'queued': False, 'etaSeconds': 200}
 gallery_asks = []
 polls = {}
 
@@ -64,7 +65,9 @@ class FakeNibbles(http.server.BaseHTTPRequestHandler):
             return self.reply(200, {'batches': [{'id': bid, 'status': 'queued', 'images': []}]})
         if self.path == '/api/style-images':
             assert body['image'].startswith('data:image/png;base64,'), body
-            uploads.append(body['name'])
+            if not str(body.get('thumb') or '').startswith('data:image/'):
+                return self.reply(400, {'error': 'Thumbnail is required'})      # 真网站就是这么回的
+            uploads.append((body['name'], body['thumb']))
             return self.reply(200, {'image': {'id': f'st{len(uploads)}', 'name': body['name']}})
         if self.path == '/api/style-images/check':
             return self.reply(200, {'available': body['ids']})
@@ -103,7 +106,7 @@ class FakeNibbles(http.server.BaseHTTPRequestHandler):
         if url.path == '/api/load':
             return self.reply(200, {'level': 2, 'users': 9})
         if url.path == '/api/load/detail':
-            return self.reply(200, {'queuedImages': 51, 'users': 9, 'mine': {'queued': False, 'etaSeconds': 200}})
+            return self.reply(200, {'queuedImages': 51, 'users': 9, 'mine': dict(mine)})
         if url.path.startswith('/api/queue/batch/'):
             bid = url.path.rsplit('/', 1)[1]
             body = polls[bid]
@@ -198,6 +201,7 @@ def main():
     # 面板顶上那一行:账号、默认模型、忙不忙、排队、预计多久、优先次数;下拉框的选项也交回来。
     failed, text = p.tool('hook_backend_status', {'settings': good})
     status = json.loads(text)
+    assert status['eta'] is None, status           # 自己没有排着的,不给预计时间
     assert not failed and status['text'] == ('alice · NIBBLES Preview · 顺畅 · 排队 51 张 / 9 人 · 现在提交 约 3 分钟'
                                              ' · 优先 2 次'), status
     c = status['choices']
@@ -205,13 +209,18 @@ def main():
     assert c['model'] == [{'value': '', 'label': 'NIBBLES Preview'}, {'value': '3', 'label': 'Nibiru 9EP'}], c
     assert c['editModel'] == [{'value': '', 'label': 'Nibiru 5EP Edit'}] and c['sampler'] == ['euler', 'er_sde'], c
     assert c['preset'][1] == {'value': '7', 'label': '默认参数'} and c['styleProfile'][0]['label'] == '水彩', c
+    mine['queued'] = 1                              # 自己有一张在排:给预计时间(秒),Penna 队列里显示
+    status = json.loads(p.tool('hook_backend_status', {'settings': good})[1])
+    assert status['eta'] == 200 and '我的下一张 约 3 分钟' in status['text'], status
+    mine['queued'] = False
     failed, text = p.tool('hook_backend_status', {'settings': {**good, 'mode': 'edit'}})
     assert 'Nibiru 5EP Edit' in json.loads(text)['text'], text
 
     # 文生图:选的模型、预设、每批 2 张、尺寸取 64 的倍数、开了优先带 requestKey、画风参考传图。
     failed, text = p.tool('hook_generate', {'prompt': 'a cat', 'width': 830, 'height': 1210, 'settings': {
         **good, 'model': '3', 'preset': '7', 'batch': '2', 'priority': True, 'styleMode': 'images', 'fidelity': 0.5,
-        'styleImages': [{'image': style, 'strength': 2}, {'image': style, '_on': False}]}})
+        'styleImages': [{'image': style, 'strength': 2}, {'image': style, '_on': False}]},
+        'thumbs': {style: 'data:image/webp;base64,AAAA'}})
     assert not failed, text
     paths = json.loads(text)['images']
     assert len(paths) == 2 and open(paths[0], 'rb').read() == PNG and '-s40-' in paths[0], paths
@@ -221,7 +230,8 @@ def main():
         3, 832, 1216, 28, 'er_sde', 5, 'lowres', 2, True), sent
     assert sent['styleRef'] == {'mode': 'images', 'images': [{'id': 'st1', 'name': 'style.png', 'strength': 2}],
                                 'fidelity': 0.5, 'profile': None}, sent['styleRef']
-    assert len(sent['requestKey']) == 36 and uploads == ['style.png'], (sent, uploads)
+    # 缩略图用 Penna 交来的那张。
+    assert len(sent['requestKey']) == 36 and uploads == [('style.png', 'data:image/webp;base64,AAAA')], (sent, uploads)
 
     # 同一张参考图再用不再传;画风档案;自己设采样参数;区域控制的布局 JSON 连成一段;会话过期自动重登。
     sessions.clear()
