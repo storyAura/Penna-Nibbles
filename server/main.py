@@ -723,7 +723,7 @@ def handle(msg):
         return
     if method == 'initialize':
         result = {'protocolVersion': (msg.get('params') or {}).get('protocolVersion', '2025-06-18'),
-                  'capabilities': {'tools': {}}, 'serverInfo': {'name': 'nibbles', 'version': '1.0.0'}}
+                  'capabilities': {'tools': {}}, 'serverInfo': {'name': 'nibbles', 'version': '1.0.1'}}
     elif method == 'tools/list':
         result = {'tools': [{'name': n, 'description': d, 'inputSchema': {'type': 'object', 'properties': props}}
                             for n, (_, d, props) in TOOLS.items()]}
